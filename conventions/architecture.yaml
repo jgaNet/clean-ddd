@@ -123,6 +123,14 @@ modes:
     # refuses a merged version changed in place; and, since a feature may refuse, the rule it names in the
     # rule register (ADR 46).
     allowed: [conventions/plans, conventions/storms, conventions/integration-events.yaml, conventions/rules.yaml]
+    # A feature closes the storm it carries, and the storm's decision with it (ADR 48): in a decision record that names a
+    # storm the change marks done, the one word that says it is proposed may become the word that says it is accepted,
+    # and nothing else in it may change.
+    accepts:
+      decisions: docs/adr
+      storms: conventions/storms
+      proposed: Proposed
+      accepted: Accepted
   architecture:
     why: >-
       The architecture may change; it may not change silently. A change to the building blocks,

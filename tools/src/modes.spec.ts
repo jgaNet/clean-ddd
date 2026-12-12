@@ -43,6 +43,44 @@ describe('development modes', () => {
     ).toMatchObject({ ok: true });
   });
 
+  describe('a feature accepts the decision of the storm it closes (ADR 48)', () => {
+    const storm = 'conventions/storms/event-venues.yaml';
+    const adr = 'docs/adr/0150-event-venues.md';
+    const proposed = `# 150. Event venues\n\nDate: 2026-12-12. **Proposed**, in the session of the storm ([${storm}](../../${storm})).\n`;
+    const files = (overrides: Record<string, { base?: string; now?: string }> = {}) => {
+      const all: Record<string, { base?: string; now?: string }> = {
+        [storm]: { base: 'feature: event-venues\ndone: false\n', now: 'feature: event-venues\ndone: true\n' },
+        [adr]: { base: proposed, now: proposed.replace('Proposed', 'Accepted') },
+        ...overrides,
+      };
+      return (file: string, at: 'base' | 'now') => all[file]?.[at];
+    };
+    const feature = (changed: string[], read: ReturnType<typeof files>) =>
+      checkMode('feature', changed, contract, 'origin/main', [], read);
+
+    it('lets the record go from proposed to accepted with the storm it names marked done', () => {
+      expect(feature([storm, adr], files())).toMatchObject({ ok: true, offending: [] });
+    });
+
+    it('refuses it when the storm stays open, is not in the change, or was done already', () => {
+      expect(feature([adr], files()).offending).toEqual([adr]);
+      const open = files({ [storm]: { base: 'done: false\n', now: 'done: false\n' } });
+      expect(feature([storm, adr], open).offending).toEqual([adr]);
+      const already = files({ [storm]: { base: 'done: true\n', now: 'done: true\n' } });
+      expect(feature([storm, adr], already).offending).toEqual([adr]);
+    });
+
+    it('refuses any other change to the record, a record the storm does not name, and a new record', () => {
+      const reworded = files({ [adr]: { base: proposed, now: proposed.replace('Proposed', 'Accepted') + 'More.\n' } });
+      expect(feature([storm, adr], reworded).offending).toEqual([adr]);
+      const other = proposed.replaceAll(storm, 'conventions/storms/another.yaml');
+      const unnamed = files({ [adr]: { base: other, now: other.replace('Proposed', 'Accepted') } });
+      expect(feature([storm, adr], unnamed).offending).toEqual([adr]);
+      const added = files({ [adr]: { now: proposed.replace('Proposed', 'Accepted') } });
+      expect(feature([storm, adr], added).offending).toEqual([adr]);
+    });
+  });
+
   it('architecture mode asks for the decision, and is satisfied by one in the same change', () => {
     const silent = check('architecture', ['typescript/src/Architecture/Domain/Entity.ts']);
     expect(silent.ok).toBe(false);

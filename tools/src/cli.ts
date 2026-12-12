@@ -61,7 +61,7 @@ import { checkConventions } from './check';
 import { canImportAll, getChecklist, getConcept, getRule, getVerbs, rulesOf } from './query';
 import { explainPlan, loadFeaturePlan, validatePlan } from './plan';
 import { describePack, packSlice } from './pack';
-import { changedFiles, checkMode } from './modes';
+import { changedFiles, checkMode, readAtBase } from './modes';
 import { DOMAIN_FILE, describeContext, describeDomain, inspectContextLinks, loadDomainMap } from './domain';
 import { describeEventStorm, inspectEventStorm, renderEventStorm, renderEventStormSvg, renderProcess } from './storm';
 import { compareInventories, describeInventory, inspectInventory, loadInventories } from './inventory';
@@ -585,6 +585,7 @@ async function main(): Promise<void> {
         contract,
         base,
         contextProfileChangesSince(base, changed, contract, root),
+        readAtBase(base, root),
       );
       out({ schemaVersion, ...verdict, why: contract.modes[mode]?.why }, () =>
         verdict.ok

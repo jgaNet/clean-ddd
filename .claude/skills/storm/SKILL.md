@@ -106,7 +106,8 @@ An empty "still owed" is the proof. What the code added beyond the storm shows i
 `docs/inventory/*.json` in the pull request: read it against the storm, and bring a fact nobody
 foresaw back to the session and into the file rather than dropping it. Then `done: true`, every
 hot spot decided, and the conventions check holds the storm to the code from then on, in every
-language, since the inventories are held equal.
+language, since the inventories are held equal. A decision record the session wrote `Proposed`, naming
+the storm, becomes `Accepted` in the same change, and nothing else in it changes (ADR 48).
 
 A storm may reshape a sticky as well as add one: list an existing command again with its new
 events (archiving a note that now also cancels its reminder), or an existing link with the

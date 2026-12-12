@@ -257,6 +257,7 @@ export function loadArchitectureContract(
       allowed: [...(core.allowed ?? []), ...local.paths(bound.allowed)],
       decides: [...(core.decides ?? []), ...local.paths(bound.decides)],
       records: core.records,
+      ...(core.accepts && { accepts: core.accepts }),
     };
   }
 

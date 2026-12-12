@@ -90,6 +90,11 @@ export interface Mode {
   protected?: string[];
   /** feature: the exceptions inside them (publishing a contract is a feature's business). */
   allowed?: string[];
+  /**
+   * feature: the decision a feature may accept (ADR 48): a record under `decisions` that names a storm under `storms` the
+   * change marks done may have its `proposed` word become `accepted`, and nothing else.
+   */
+  accepts?: { decisions: string; storms: string; proposed: string; accepted: string };
   /** architecture: the trees whose change is a decision. */
   decides?: string[];
   /** architecture: where the decision is written. */

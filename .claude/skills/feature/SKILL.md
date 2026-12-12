@@ -98,7 +98,8 @@ yarn architecture gate --base <ref>             # the commit you started from; `
 The gate runs, in order, the feature mode against the base (committed and uncommitted changes alike: it
 refuses any change to the building blocks, the shared kernel, the conventions, the decisions or the
 tools — the integration events are the exception, publishing a fact is what a cross-context feature
-does), the conventions check, and the language's own checks as CI runs them (`checks` in its binding). It
+does, and so is the decision of the storm the feature closes, which a record that names it may turn from
+`Proposed` to `Accepted` and nothing else, ADR 48), the conventions check, and the language's own checks as CI runs them (`checks` in its binding). It
 stops at the first failure of the architecture and otherwise runs every step, so one run shows all that is
 left; it exits non-zero unless every step passed. In this reference, from a language's directory, it is
 `yarn --cwd .. architecture gate --language <id> --base <ref>`.
