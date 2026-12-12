@@ -5,7 +5,7 @@ import { join } from 'path';
 import { checkConventions } from './check';
 import { inspectInventory } from './inventory';
 import { DEFAULT_LANGUAGE, loadArchitectureContract } from './load';
-import { changedFiles, checkMode } from './modes';
+import { changedFiles, checkMode, readAtBase } from './modes';
 import { contextProfileChangesSince } from './profiles';
 import {
   frozenVersionChanges,
@@ -201,7 +201,14 @@ export async function runGate({
   const changed = new Set(changedFiles(base, root));
   if (base !== 'working') for (const file of changedFiles('working', root)) changed.add(file);
   const [mode, modeMs] = timed(() =>
-    checkMode(held, [...changed], contract, base, contextProfileChangesSince(base, [...changed], contract, root)),
+    checkMode(
+      held,
+      [...changed],
+      contract,
+      base,
+      contextProfileChangesSince(base, [...changed], contract, root),
+      readAtBase(base, root),
+    ),
   );
   record({ name: `mode ${held}`, stage: 'architecture', ok: mode.ok, durationMs: modeMs, lines: mode.problems });
 
