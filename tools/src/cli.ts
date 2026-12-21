@@ -15,6 +15,8 @@
  *   (--profile <id> on any question: the contract as a context held to that profile reads it — its grammar, its checklists)
  *   yarn architecture mode feature [--base <ref>]     did this change leave the architecture alone
  *   yarn architecture mode architecture [--base <ref>] does it record the decision it makes
+ *   yarn architecture affected [--base <ref>] [--run]   the end-to-end tests this change reaches, by context and the context
+ *                                             map (ADR 49); --run runs them with the binding's relationship_tests.run
  *   yarn architecture gate [--base <ref>] [--mode feature|architecture] [--fix]   is this change done: the mode, the conventions check and the
  *                                             language's checks, one verdict (--json for a script; exit 1 when it fails)
  *   yarn architecture pack --plan <file>      one slice of a feature: what is its to write, what is another slice's,
@@ -53,6 +55,7 @@
  * `typescript/src/…` from the root name the same file.
  */
 
+import { spawnSync } from 'child_process';
 import { relative, resolve } from 'path';
 
 import { ContractError, SUPPORTED_SCHEMA_VERSION } from './types';
@@ -89,6 +92,7 @@ import { createApplication, referenceSource } from './create';
 import { describeGate, runGate } from './gate';
 import { adviseStrategy, describeStrategy } from './strategy';
 import { runKnowledge } from './knowledge';
+import { affectedCommand, affectedTests, describeAffected, findTestFiles, readAt } from './affected';
 import type { ModeName } from './types';
 
 const args = process.argv.slice(2);
@@ -107,6 +111,7 @@ const flagged = [
   '--profile',
   '--rules',
   '--root',
+  '--run',
 ];
 const [command, ...rest] = args.filter((arg, index) => !flagged.includes(arg) && !valued.includes(args[index - 1]));
 
@@ -599,6 +604,44 @@ async function main(): Promise<void> {
             ].join('\n'),
       );
       return process.exit(verdict.ok ? 0 : 1);
+    }
+    case 'affected': {
+      const base =
+        rest[rest.indexOf('--base') + 1] && rest.includes('--base') ? rest[rest.indexOf('--base') + 1] : 'origin/main';
+      if (!contract.relationshipTests) {
+        return fail(
+          'not-held',
+          `${contract.language.name} names no end-to-end tests (relationship_tests in its binding): nothing to select`,
+        );
+      }
+      let changed;
+      try {
+        changed = changedFiles(base, root);
+      } catch {
+        return fail(
+          'no-such-base',
+          `Cannot compare with "${base}": no such ref. Try --base main, or --base working for uncommitted changes.`,
+        );
+      }
+      const affected = affectedTests({
+        contract,
+        base,
+        changed,
+        relationships: loadDomainMap(root)?.relationships ?? [],
+        testFiles: findTestFiles(root, contract, contract.relationshipTests.suffix),
+        read: readAt(root),
+      });
+      const command = affectedCommand(contract, affected.tests);
+      if (!args.includes('--run')) {
+        return out({ schemaVersion, ...affected, command: command ?? null }, () => describeAffected(affected, command));
+      }
+      if (!command) {
+        process.stderr.write(`${describeAffected(affected, command)}\n\nNothing to run.\n`);
+        return;
+      }
+      process.stderr.write(`${describeAffected(affected, command)}\n\n`);
+      const ran = spawnSync('sh', ['-c', command], { cwd: resolve(root, contract.language.root), stdio: 'inherit' });
+      return process.exit(ran.status ?? 1);
     }
     case 'gate': {
       const base =

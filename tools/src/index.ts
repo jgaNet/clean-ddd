@@ -27,3 +27,4 @@ export * from './pack';
 export * from './strategy';
 export * from './api';
 export * from './knowledge';
+export * from './affected';
