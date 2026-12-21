@@ -7,13 +7,18 @@ const contract = loadArchitectureContract(root, 'typescript');
 const contexts = 'typescript/src/Contexts';
 const testOf = (context: string) =>
   `${contexts}/${context}/Presentation/API/REST/Routes/${context.toLowerCase()}.e2e.spec.ts`;
+const digest = `${contexts}/Notifications/Presentation/API/REST/Routes/digest.e2e.spec.ts`;
 const testFiles = [
   ...['Notes', 'Security', 'Notifications', 'Tracker'].map(testOf),
+  digest,
   'typescript/src/Bootstrap/Fastify/mcp.e2e.spec.ts',
   'typescript/src/Bootstrap/Fastify/home.e2e.spec.ts',
 ];
 const texts: Record<string, string> = {
   [testOf('Security')]: "describe('Security → Notes', () => {});",
+  // Notifications' test of a shared note reaches Notes through the event the relationship carries; its digest does not.
+  [testOf('Notifications')]: "it('tells the recipient when a note is shared (NoteShared)', () => {});",
+  [digest]: "it('sends the weekly digest', () => {});",
   'typescript/src/Bootstrap/Fastify/mcp.e2e.spec.ts': "import { NoteId } from '@Contexts/Notes/Domain/Note/NoteId';",
   'typescript/src/Bootstrap/Fastify/home.e2e.spec.ts': "it('answers the home page', () => {});",
 };
@@ -23,16 +28,26 @@ const relationships = [
   { upstream: 'Security', downstream: 'Notifications', mechanism: 'integration-event' as const },
   { upstream: 'Notes', downstream: 'Notifications', mechanism: 'integration-event' as const },
 ];
-const select = (changed: string[]) =>
-  affectedTests({ contract, base: 'origin/main', changed, relationships, testFiles, read: path => texts[path] ?? '' });
+const contractsOf = (upstream: string, downstream: string) =>
+  upstream === 'Notes' && downstream === 'Notifications' ? ['NoteShared'] : [];
+const select = (changed: string[], among = relationships) =>
+  affectedTests({
+    contract,
+    base: 'origin/main',
+    changed,
+    relationships: among,
+    testFiles,
+    read: path => texts[path] ?? '',
+    contractsOf,
+  });
 
 describe('the end-to-end tests a change reaches (ADR 49)', () => {
-  it('a change to a context runs its tests, its direct downstream contexts’ and the transport tests that name it', () => {
+  it('a change to a context runs its tests, the downstream tests that reach it and the transport tests that name it', () => {
     const affected = select([`${contexts}/Notes/Domain/Note/Note.ts`]);
     expect(affected.everything).toBe(false);
     expect(affected.contexts).toEqual([
       { id: 'Notes', why: 'changed' },
-      { id: 'Notifications', why: 'downstream of Notes (integration-event)' },
+      { id: 'Notifications', why: 'downstream of Notes: its tests that name it or what the relationship carries' },
       { id: 'Security', why: "upstream of Notes: the relationship's test (Security → Notes)" },
     ]);
     expect(affected.tests).toEqual(
@@ -43,29 +58,25 @@ describe('the end-to-end tests a change reaches (ADR 49)', () => {
         'typescript/src/Bootstrap/Fastify/mcp.e2e.spec.ts',
       ].sort((a, b) => a.localeCompare(b)),
     );
+    // The digest goes through nothing Notes carries; Tracker relates to nothing.
+    expect(affected.tests).not.toContain(digest);
     expect(affected.tests).not.toContain(testOf('Tracker'));
   });
 
   it('goes one step downstream, not further, and upstream runs only the test named for the pair', () => {
-    // Security → Notes → Notifications: a change to Security selects Notes and Notifications (both directly downstream).
+    // Security → Notes and Security → Notifications: both are directly downstream; neither has a test that names Security.
     const affected = select([`${contexts}/Security/Domain/Account/Account.ts`]);
     expect(affected.contexts.map(context => context.id)).toEqual(['Security', 'Notes', 'Notifications']);
+    expect(affected.tests).toEqual([testOf('Security')]);
 
-    // Without Security → Notifications, Notifications is two steps away, and not selected.
-    const chain = affectedTests({
-      contract,
-      base: 'origin/main',
-      changed: [`${contexts}/Security/Domain/Account/Account.ts`],
-      relationships: [relationships[0], relationships[2]],
-      testFiles,
-      read: path => texts[path] ?? '',
-    });
+    // Without Security → Notifications, Notifications is two steps away, and not even considered.
+    const chain = select([`${contexts}/Security/Domain/Account/Account.ts`], [relationships[0], relationships[2]]);
     expect(chain.contexts.map(context => context.id)).toEqual(['Security', 'Notes']);
 
     // Notifications is downstream of both: of each, only a test named for the pair runs, and none is named for it.
     const leaf = select([`${contexts}/Notifications/module.local.ts`]);
     expect(leaf.contexts.map(context => context.id)).toEqual(['Notifications', 'Security', 'Notes']);
-    expect(leaf.tests).toEqual([testOf('Notifications')]);
+    expect(leaf.tests).toEqual([digest, testOf('Notifications')].sort((a, b) => a.localeCompare(b)));
   });
 
   it('a context nothing relates to runs its own tests alone', () => {

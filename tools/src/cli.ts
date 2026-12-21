@@ -92,7 +92,7 @@ import { createApplication, referenceSource } from './create';
 import { describeGate, runGate } from './gate';
 import { adviseStrategy, describeStrategy } from './strategy';
 import { runKnowledge } from './knowledge';
-import { affectedCommand, affectedTests, describeAffected, findTestFiles, readAt } from './affected';
+import { affectedCommand, affectedTests, contractsReader, describeAffected, findTestFiles, readAt } from './affected';
 import type { ModeName } from './types';
 
 const args = process.argv.slice(2);
@@ -630,6 +630,8 @@ async function main(): Promise<void> {
         relationships: loadDomainMap(root)?.relationships ?? [],
         testFiles: findTestFiles(root, contract, contract.relationshipTests.suffix),
         read: readAt(root),
+        // The contracts each relationship carries, read from the tree where this package can (TypeScript).
+        contractsOf: contractsReader(contract, root),
       });
       const command = affectedCommand(contract, affected.tests);
       if (!args.includes('--run')) {

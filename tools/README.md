@@ -63,10 +63,11 @@ clean-ddd storm --expect <file>   what the code still owes an expected storm; --
 clean-ddd inventory [<language>]  what the tree says the application is; with a language, where its inventory differs
 clean-ddd plan validate|explain <file>      a feature plan, before the code
 clean-ddd mode feature|architecture [--base <ref>|--base working]   which rules this change is held to
-clean-ddd affected [--base <ref>] [--run]   the end-to-end tests this change reaches: a changed context's, those of the
-                                  contexts directly downstream of it in the context map, the relationship's test upstream,
-                                  a changed test, or everything when a file every context reads changed (ADR 49); --run
-                                  runs them with the binding's relationship_tests.run, from the language's directory
+clean-ddd affected [--base <ref>] [--run]   the end-to-end tests this change reaches: a changed context's, the tests of
+                                  the contexts directly downstream that name it or a contract the relationship carries,
+                                  the relationship's test upstream, a changed test, or everything when any other file of
+                                  the language's tree changed (ADR 49); --run runs them with the binding's
+                                  relationship_tests.run, from the language's directory
 clean-ddd gate [--base <ref>]      is this change done: the feature mode, the conventions check and the language's
                                   `checks`, one verdict; --json for a script, exit 1 when it fails; --mode architecture
                                   holds an architecture task instead (it may touch the architecture, and records an ADR);

@@ -10,8 +10,9 @@
  *
  * - a changed file of a context selects that context's tests; a file of a directory the binding does not declare selects
  *   everything;
- * - the contexts directly downstream of a changed one are selected whole: what it publishes or answers may change what they
- *   do. One step only: a dense map would otherwise reach every context from any;
+ * - of the contexts directly downstream of a changed one, the tests that reach it run: those that name it, the pair
+ *   (ADR 33) or a contract the relationship carries (an integration event, a port). One step only: a dense map would
+ *   otherwise reach every context from any;
  * - of the contexts directly upstream of a changed one, only the test of the relationship runs, found by the name it
  *   carries (`Upstream → Downstream`, ADR 33);
  * - the tests outside the contexts' tree (a transport's) that name a changed context run too;
@@ -26,7 +27,7 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 
-import { Relationship } from './domain';
+import { inspectContextLinks, Relationship } from './domain';
 import { ArchitectureContract } from './types';
 
 export interface SelectedContext {
@@ -63,8 +64,10 @@ export interface AffectedInput {
   relationships: Pick<Relationship, 'upstream' | 'downstream' | 'mechanism'>[];
   /** Every end-to-end test of the language's tree, repository-relative. */
   testFiles: string[];
-  /** A test file's text, to find the tests outside the contexts' tree that name a context. */
+  /** A test file's text, to find the tests that name a context, a pair or a contract. */
   read: (path: string) => string;
+  /** The contracts a relationship carries in the code (the integration events, the ports), when the language's tree says. */
+  contractsOf?: (upstream: string, downstream: string) => string[];
 }
 
 export function affectedTests({
@@ -74,6 +77,7 @@ export function affectedTests({
   relationships,
   testFiles,
   read,
+  contractsOf,
 }: AffectedInput): AffectedTests {
   const suffix = contract.relationshipTests?.suffix ?? '.e2e.spec.ts';
   const languagePrefix = prefixOf(contract.language.root);
@@ -117,14 +121,16 @@ export function affectedTests({
     );
   }
 
-  // The contexts whose whole suite runs: the ones the change touched, and those directly downstream of them, whose reactions
-  // to what they publish or answer may change.
+  // The contexts whose whole suite runs: the ones the change touched.
   const selected = new Map<string, string>();
   for (const context of sorted(touched)) selected.set(context, 'changed');
+  // Directly downstream of a touched context, the tests that reach it: they name it, the pair (ADR 33) or a contract the
+  // relationship carries (an integration event, a port). Their other tests do not go through it.
+  const downstream = new Map<string, string[]>();
   for (const context of sorted(touched)) {
     for (const relationship of relationships) {
       if (relationship.upstream !== context || selected.has(relationship.downstream)) continue;
-      selected.set(relationship.downstream, `downstream of ${context} (${relationship.mechanism})`);
+      downstream.set(relationship.downstream, [...(downstream.get(relationship.downstream) ?? []), context]);
     }
   }
   // Upstream of a touched context, only the test of the relationship, found by the name it carries (ADR 33).
@@ -138,20 +144,29 @@ export function affectedTests({
 
   const contexts = [
     ...[...selected].map(([id, why]) => ({ id, why })),
-    ...[...pairs].map(([id, downstream]) => ({
+    ...[...downstream].map(([id, upstream]) => ({
       id,
-      why: `upstream of ${downstream.join(', ')}: the relationship's test (${downstream.map(to => `${id} → ${to}`).join(', ')})`,
+      why: `downstream of ${upstream.join(', ')}: its tests that name ${upstream.length > 1 ? 'them' : 'it'} or what the relationship carries`,
     })),
+    ...[...pairs]
+      .filter(([id]) => !downstream.has(id))
+      .map(([id, to]) => ({
+        id,
+        why: `upstream of ${to.join(', ')}: the relationship's test (${to.map(each => `${id} → ${each}`).join(', ')})`,
+      })),
   ];
   const names = (text: string, context: string) =>
     new RegExp(`\\b${escape(context)}\\b`).test(text) || text.includes(`${contract.contextsTree.alias}/${context}/`);
+  const reaches = (text: string, upstream: string, context: string) =>
+    names(text, upstream) ||
+    (contractsOf?.(upstream, context) ?? []).some(name => new RegExp(`\\b${escape(name)}`).test(text));
   const tests = new Set(changedTests);
   for (const file of testFiles) {
     if (under(file, contextsTree)) {
       const context = file.slice(contextsTree.length + 1).split('/')[0];
       if (selected.has(context)) tests.add(file);
-      else if (pairs.has(context) && pairs.get(context)!.some(to => read(file).includes(`${context} → ${to}`)))
-        tests.add(file);
+      else if (downstream.get(context)?.some(upstream => reaches(read(file), upstream, context))) tests.add(file);
+      else if (pairs.get(context)?.some(to => read(file).includes(`${context} → ${to}`))) tests.add(file);
     } else if ([...touched].some(context => names(read(file), context))) {
       tests.add(file);
     }
@@ -204,3 +219,24 @@ export function describeAffected(affected: AffectedTests, command: string | unde
 
 /** The text of a repository-relative file. */
 export const readAt = (root: string) => (path: string) => readFileSync(join(root, path), 'utf8');
+
+/**
+ * The contracts each relationship carries, as the code says (`inspectContextLinks`): read from a TypeScript tree; another
+ * language's tree answers none, and its downstream tests are found by the context's name and the pair's alone.
+ */
+export function contractsReader(
+  contract: ArchitectureContract,
+  root: string,
+): ((upstream: string, downstream: string) => string[]) | undefined {
+  if (contract.language.id !== 'typescript') return undefined;
+  let links;
+  try {
+    links = inspectContextLinks(contract, root);
+  } catch {
+    return undefined;
+  }
+  return (upstream, downstream) =>
+    links
+      .filter(link => link.upstream === upstream && link.downstream === downstream)
+      .flatMap(link => link.contracts.filter(Boolean));
+}
