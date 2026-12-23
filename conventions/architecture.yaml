@@ -657,7 +657,7 @@ rules:
 
   - id: ARCH-MAP-IS-REAL
     name: the-map-names-real-files
-    statement: Every file the concept map names exists, every documentation link resolves, nothing silences the linter, and the generated import rules refuse and allow what the probes say.
+    statement: Every file the concept map names exists, every documentation link resolves, every decision record has a number of its own and the index rendered from the records lists it, nothing silences the linter, and the generated import rules refuse and allow what the probes say.
     why: A reference whose map points at nothing teaches nothing.
     remediation: Run the conventions check; fix the file or the map, never the check.
     enforcement: check

@@ -5,6 +5,7 @@ import { join } from 'path';
 import {
   checkRuleRegister,
   describeOrigin,
+  draftRuleRegister,
   inspectRuleEvidence,
   loadDomainMap,
   loadRuleRegister,
@@ -148,5 +149,26 @@ describe('the evidence of the rules, read from the TypeScript tree', () => {
     expect(checkRuleRegister(register, untested)).toEqual([
       'DOMAIN-RULE-NAMED: conventions/rules.yaml rule RecipientNotFound (Notes): no test of Notes names it — RecipientNotFound or RecipientNotFoundException in a *.spec.ts under typescript/src/Contexts/Notes',
     ]);
+  });
+});
+
+describe('the draft of a rule register (ADR 51)', () => {
+  const draft = parseRuleRegister(draftRuleRegister(evidence));
+
+  it('names every refusal the tree returns, under its context, and the code then has nothing unnamed', () => {
+    expect(draft.rules.map(rule => `${rule.context}/${rule.name}`).sort()).toEqual(
+      [...new Set(evidence.refusals.map(refusal => `${refusal.context}/${refusal.name}`))].sort(),
+    );
+    expect(
+      checkRuleRegister(draft, evidence).filter(problem => / returns .*, which no rule of /.test(problem)),
+    ).toEqual([]);
+  });
+
+  it('leaves each statement and origin to its author, and the check names every one still to write', () => {
+    const problems = validateRuleRegister(draft, contexts, root);
+    for (const rule of draft.rules) {
+      expect(rule.statement).toBe('');
+      expect(problems).toContainEqual(expect.stringContaining(`rule ${rule.name}: "statement" is missing`));
+    }
   });
 });

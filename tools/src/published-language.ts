@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { load } from 'js-yaml';
+import { dump, load } from 'js-yaml';
 
 import type { Inventory } from './inventory';
 import {
@@ -258,4 +258,29 @@ export function publishedLanguageAt(base: string, root: string): PublishedLangua
   } catch {
     return undefined;
   }
+}
+
+/** The header the published language opens with, in a created application and in a draft (ADR 44 of the reference). */
+export const PUBLISHED_LANGUAGE_HEADER = [
+  '# The published language (ADR 44 of the reference, CTX-PUBLISHED-LANGUAGE): every integration event a context',
+  '# publishes, declared once — its public name, the context that publishes it, the thing it announces when it',
+  '# announces one, and the payload of each version it has been published in, oldest first. A version once merged is',
+  '# changed only by an added optional field. `clean-ddd rule CTX-PUBLISHED-LANGUAGE` explains the rule.',
+  '',
+].join('\n');
+
+/**
+ * The published language a tree that predates it would declare (ADR 51): every integration event its inventory says
+ * it publishes, by name, with its publisher and its payload as it is now, as version 1. What the inventory cannot say
+ * — the thing an event announces — is the author's to add. An event two contexts publish is declared for the first;
+ * the check then names the other.
+ */
+export function draftPublishedLanguage(inventory: Pick<Inventory, 'integrationEvents'>): string {
+  const events: Record<string, { publisher: string; versions: { version: number; payload: Payload }[] }> = {};
+  for (const event of [...(inventory.integrationEvents ?? [])].sort((a, b) => byName(a.name, b.name))) {
+    if (events[event.name]) continue;
+    const payload = Object.fromEntries(Object.entries(event.payload).sort(([a], [b]) => byName(a, b))) as Payload;
+    events[event.name] = { publisher: event.publisher, versions: [{ version: 1, payload }] };
+  }
+  return `${PUBLISHED_LANGUAGE_HEADER}${Object.keys(events).length ? dump({ events }, { lineWidth: 110, noRefs: true }) : 'events: {}\n'}`;
 }

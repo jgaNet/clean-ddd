@@ -6,7 +6,9 @@ import { dump, load } from 'js-yaml';
 import { ArchitectureContract, Concept, ContractError, CreateSpec, Rule, RULE_REGISTER_FILE } from './types';
 import { loadArchitectureContract, repositoryRoot, typedFrom } from './load';
 import { Inventory, serializeInventory } from './inventory';
-import { PUBLISHED_LANGUAGE_FILE } from './published-language';
+import { PUBLISHED_LANGUAGE_FILE, PUBLISHED_LANGUAGE_HEADER } from './published-language';
+import { RULE_REGISTER_HEADER } from './rule-register';
+import { DECISIONS_MARKER, renderDecisionIndex } from './decisions';
 import { API_DIR } from './api';
 import {
   END_MARKER,
@@ -878,21 +880,6 @@ function ruleRegister(source: string, contexts: string[]): { text: string; rules
   };
 }
 
-const RULE_REGISTER_HEADER = [
-  '# The rule register (ADR 46 of the reference, DOMAIN-RULE-NAMED): every refusal a context can return, declared once',
-  "# by its public name, with its context, the rule in the business's words and its origin ({ adr: <n> },",
-  '# { storm: <feature> } or { request: <id> }). `clean-ddd rule DOMAIN-RULE-NAMED` explains the rule.',
-  '',
-].join('\n');
-
-const PUBLISHED_LANGUAGE_HEADER = [
-  '# The published language (ADR 44 of the reference, CTX-PUBLISHED-LANGUAGE): every integration event a context',
-  '# publishes, declared once — its public name, the context that publishes it, the thing it announces when it',
-  '# announces one, and the payload of each version it has been published in, oldest first. A version once merged is',
-  '# changed only by an added optional field. `clean-ddd rule CTX-PUBLISHED-LANGUAGE` explains the rule.',
-  '',
-].join('\n');
-
 /**
  * The inventory a language's own tool would write for the contexts a new application starts
  * with: the reference's, narrowed to them and to the links between them. The check of the new
@@ -1035,12 +1022,13 @@ const adrIndex = () =>
     'Short notes on the choices a newcomer is most likely to question. Each one says what was decided,',
     'why, what it costs, and when to revisit it.',
     '',
-    '| # | Decision |',
-    '|---|---|',
+    DECISIONS_MARKER,
+    renderDecisionIndex([]),
+    END_MARKER,
     '',
-    'None yet. The decisions behind the building blocks themselves are recorded in the reference:',
-    'https://github.com/jgaNet/clean-ddd/tree/main/docs/adr — copy the shape of one, number it, and link',
-    'it from this table and from wherever the rule is stated.',
+    '`yarn architecture adr new "<the decision>"` writes the next one, numbered, with its sections, and this table with it;',
+    'the conventions check refuses two records of one number. The decisions behind the building blocks themselves are',
+    'recorded in the reference: https://github.com/jgaNet/clean-ddd/tree/main/docs/adr.',
     '',
   ].join('\n');
 
