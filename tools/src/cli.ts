@@ -38,6 +38,9 @@
  *   yarn architecture knowledge <name> [--root <dir>]   one command, query, event, rule, aggregate or context: its
  *                                             behaviours, files, rules, tests, citations and contracts, every edge
  *                                             derived or declared (RFC 0006, K3; also tools/dist/knowledge.js alone)
+ *   yarn architecture adr next | new "<title>"  the next decision's number; a new record, numbered, its index with it (ADR 50)
+ *   yarn architecture register published-language | rules [--write]   the register a tree that predates it starts
+ *                                             from, drafted from the tree (ADR 51)
  *   yarn architecture rules | concepts | verbs | checklists   the lists
  *
  * Every command takes --json: valid JSON only on stdout, nothing decorative, exit 1 on an
@@ -56,6 +59,8 @@
  */
 
 import { spawnSync } from 'child_process';
+import { existsSync, writeFileSync } from 'fs';
+import { join } from 'path';
 import { relative, resolve } from 'path';
 
 import { ContractError, SUPPORTED_SCHEMA_VERSION } from './types';
@@ -93,6 +98,10 @@ import { describeGate, runGate } from './gate';
 import { adviseStrategy, describeStrategy } from './strategy';
 import { runKnowledge } from './knowledge';
 import { affectedCommand, affectedTests, contractsReader, describeAffected, findTestFiles, readAt } from './affected';
+import { inspectDecisionRecords, nextDecisionNumber, writeDecisionRecord } from './decisions';
+import { PUBLISHED_LANGUAGE_FILE, draftPublishedLanguage } from './published-language';
+import { draftRuleRegister, inspectRuleEvidence } from './rule-register';
+import { RULE_REGISTER_FILE } from './types';
 import type { ModeName } from './types';
 
 const args = process.argv.slice(2);
@@ -778,10 +787,71 @@ async function main(): Promise<void> {
       );
       return process.exit(answers.every(answer => answer.allowed) ? 0 : 1);
     }
+    case 'adr': {
+      const records = contract.modes.architecture?.records;
+      const [verb, ...words] = rest;
+      if (!records || !['new', 'next'].includes(verb ?? ''))
+        return fail('usage', 'usage: yarn architecture adr <next | new "<the decision, in one sentence>">');
+      if (verb === 'next') {
+        const { records: written, problems } = inspectDecisionRecords(root, records);
+        const number = nextDecisionNumber(written);
+        return out({ schemaVersion, directory: records, next: number, problems }, () =>
+          [`${records}: the next decision is number ${number}`, ...problems.map(problem => `  ✗ ${problem}`)].join(
+            '\n',
+          ),
+        );
+      }
+      let written;
+      try {
+        written = writeDecisionRecord(root, records, words.join(' '));
+      } catch (error) {
+        return fail('usage', error instanceof Error ? error.message : String(error));
+      }
+      return out({ schemaVersion, ...written }, () =>
+        [
+          `${written.file}: decision ${written.number}, its Context, Decision, Consequences and When to revisit to write`,
+          written.index
+            ? `${written.index}: its table lists it`
+            : 'no index with its markers beside it: run the conventions check, which says where they go',
+          'Two branches that each take this number are told so by the check once both are merged: the later one takes the next.',
+        ].join('\n'),
+      );
+    }
+    case 'register': {
+      const [which] = rest;
+      if (!['published-language', 'rules'].includes(which ?? ''))
+        return fail('usage', 'usage: yarn architecture register <published-language | rules> [--write]');
+      const file = which === 'rules' ? RULE_REGISTER_FILE : PUBLISHED_LANGUAGE_FILE;
+      if (existsSync(join(root, file)))
+        return fail(
+          'register-exists',
+          `${file} exists: it is the register, and the conventions check holds the tree to it`,
+        );
+      if (contract.language.id !== 'typescript' && which === 'rules')
+        return fail(
+          'not-held',
+          `The rule register is drafted from the TypeScript tree; ${contract.language.name} names its rules by hand`,
+        );
+      const text =
+        which === 'rules'
+          ? draftRuleRegister(inspectRuleEvidence(contract, root))
+          : draftPublishedLanguage(
+              contract.language.id === 'typescript'
+                ? inspectInventory(contract, root)
+                : (loadInventories(root).get(contract.language.id) ?? {}),
+            );
+      if (!args.includes('--write')) return out({ schemaVersion, file, text }, () => text.trimEnd());
+      writeFileSync(join(root, file), text);
+      return out({ schemaVersion, file, written: true }, () =>
+        which === 'rules'
+          ? `${file}: every refusal the tree returns, under its context; the conventions check now names each rule whose statement, origin or test is still to write (ADR 51)`
+          : `${file}: every integration event the tree publishes, its payload as version 1; add what each announces where it announces a thing, and the gate holds every version from now on (ADR 51)`,
+      );
+    }
     default:
       return fail(
         'usage',
-        'usage: yarn architecture <inspect | knowledge <name> | rules | concepts | verbs | checklists | profiles | rule <ID> | concept <id> | verb <intent> | checklist <kind> | place <kind> | mode <feature|architecture> | plan <validate|explain> <file> | create <dir> | can-import <file> <specifier> …> [--json]',
+        'usage: yarn architecture <inspect | knowledge <name> | rules | concepts | verbs | checklists | profiles | rule <ID> | concept <id> | verb <intent> | checklist <kind> | place <kind> | mode <feature|architecture> | plan <validate|explain> <file> | create <dir> | can-import <file> <specifier> | adr <next|new> | register <published-language|rules> …> [--json]',
       );
   }
 }

@@ -1,7 +1,7 @@
 import { execFileSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
-import { load } from 'js-yaml';
+import { dump, load } from 'js-yaml';
 
 import type { Inventory } from './inventory';
 import {
@@ -48,9 +48,15 @@ export function parsePublishedLanguage(text: string, source: string = PUBLISHED_
     events: Object.entries(events).map(([name, entry]): PublishedEvent => {
       const event = isObject(entry) ? entry : {};
       const announces = isObject(event.announces) ? event.announces : undefined;
+      const publishers = [
+        ...(typeof event.publisher === 'string' ? [event.publisher] : []),
+        ...(Array.isArray(event.publishers) ? event.publishers.map(String) : []),
+      ];
       return {
         name,
-        publisher: typeof event.publisher === 'string' ? event.publisher : '',
+        publisher: publishers[0] ?? '',
+        publishers,
+        ...('publisher' in event && 'publishers' in event && { bothPublisherKeys: true as const }),
         ...(announces && { announces: { thing: String(announces.thing ?? ''), id: String(announces.id ?? '') } }),
         versions: (Array.isArray(event.versions) ? event.versions : []).map((version): PublishedVersion => ({
           version: isObject(version) && typeof version.version === 'number' ? version.version : Number.NaN,
@@ -95,11 +101,18 @@ export function validatePublishedLanguage(language: PublishedLanguage, contexts:
       problems.push(
         `${where}: the name is not a public name (PascalCase, without the suffix of its kind: NoteShared, not NoteSharedIntegrationEvent)`,
       );
-    if (!event.publisher) problems.push(`${where}: "publisher" is missing`);
-    else if (!contexts.includes(event.publisher))
+    if (event.bothPublisherKeys)
       problems.push(
-        `${where}: publisher ${event.publisher} is not a context of the domain map (${contexts.join(', ') || 'none'})`,
+        `${where}: says both "publisher" and "publishers"; one context is "publisher: X", several "publishers: [X, Y]"`,
       );
+    if (!event.publishers.length) problems.push(`${where}: "publisher" is missing`);
+    for (const publisher of event.publishers)
+      if (!contexts.includes(publisher))
+        problems.push(
+          `${where}: publisher ${publisher} is not a context of the domain map (${contexts.join(', ') || 'none'})`,
+        );
+    const twice = event.publishers.filter((publisher, index) => event.publishers.indexOf(publisher) !== index);
+    if (twice.length) problems.push(`${where}: lists ${[...new Set(twice)].join(', ')} twice among its publishers`);
     if (!event.versions.length) problems.push(`${where}: "versions" is missing or empty; the first is version 1`);
     event.versions.forEach((version, index) => {
       if (version.version !== index + 1)
@@ -170,16 +183,23 @@ export function checkInventoryAgainstPublishedLanguage(language: PublishedLangua
   const carried = inventory.integrationEvents;
   for (const event of language.events) {
     const found = carried.filter(each => each.name === event.name);
+    const declaredBy = event.publishers.join(', ');
     if (!found.length) {
       problems.push(
-        `${rule}: ${who}: ${event.name} is declared in ${language.source}, published by ${event.publisher}, and the ${who} tree publishes it nowhere`,
+        `${rule}: ${who}: ${event.name} is declared in ${language.source}, published by ${declaredBy}, and the ${who} tree publishes it nowhere`,
       );
       continue;
     }
     for (const each of found) {
-      if (each.publisher !== event.publisher)
+      if (!event.publishers.includes(each.publisher))
         problems.push(
-          `${rule}: ${who}: ${event.name} is published by ${each.publisher}, and ${language.source} says ${event.publisher}`,
+          `${rule}: ${who}: ${event.name} is published by ${each.publisher}, and ${language.source} says ${declaredBy}${event.publishers.length > 1 ? '' : '; an event several contexts publish lists them under "publishers"'}`,
+        );
+    }
+    for (const publisher of event.publishers) {
+      if (event.publishers.length > 1 && !found.some(each => each.publisher === publisher))
+        problems.push(
+          `${rule}: ${who}: ${event.name} lists ${publisher} among its publishers in ${language.source}, and ${publisher} publishes it nowhere in the ${who} tree`,
         );
     }
     const last = lastVersion(event);
@@ -258,4 +278,39 @@ export function publishedLanguageAt(base: string, root: string): PublishedLangua
   } catch {
     return undefined;
   }
+}
+
+/** The header the published language opens with, in a created application and in a draft (ADR 44 of the reference). */
+export const PUBLISHED_LANGUAGE_HEADER = [
+  '# The published language (ADR 44 of the reference, CTX-PUBLISHED-LANGUAGE): every integration event a context',
+  '# publishes, declared once — its public name, the context that publishes it, the thing it announces when it',
+  '# announces one, and the payload of each version it has been published in, oldest first. A version once merged is',
+  '# changed only by an added optional field. `clean-ddd rule CTX-PUBLISHED-LANGUAGE` explains the rule.',
+  '',
+].join('\n');
+
+/**
+ * The published language a tree that predates it would declare (ADR 51): every integration event its inventory says
+ * it publishes, by name, with its publisher and its payload as it is now, as version 1. What the inventory cannot say
+ * — the thing an event announces — is the author's to add. An event two contexts publish is declared for the first;
+ * the check then names the other.
+ */
+export function draftPublishedLanguage(inventory: Pick<Inventory, 'integrationEvents'>): string {
+  const events: Record<
+    string,
+    { publisher?: string; publishers?: string[]; versions: { version: number; payload: Payload }[] }
+  > = {};
+  const published = [...(inventory.integrationEvents ?? [])].sort(
+    (a, b) => byName(a.name, b.name) || byName(a.publisher, b.publisher),
+  );
+  for (const event of published) {
+    if (events[event.name]) continue;
+    const publishers = [...new Set(published.filter(each => each.name === event.name).map(each => each.publisher))];
+    const payload = Object.fromEntries(Object.entries(event.payload).sort(([a], [b]) => byName(a, b))) as Payload;
+    events[event.name] = {
+      ...(publishers.length > 1 ? { publishers } : { publisher: event.publisher }),
+      versions: [{ version: 1, payload }],
+    };
+  }
+  return `${PUBLISHED_LANGUAGE_HEADER}${Object.keys(events).length ? dump({ events }, { lineWidth: 110, noRefs: true }) : 'events: {}\n'}`;
 }

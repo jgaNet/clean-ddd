@@ -5,6 +5,7 @@ import { join } from 'path';
 
 import {
   checkInventoryAgainstPublishedLanguage,
+  draftPublishedLanguage,
   frozenVersionChanges,
   loadDomainMap,
   loadPublishedLanguage,
@@ -43,6 +44,7 @@ describe('the published language', () => {
     expect(published.events[0]).toEqual({
       name: 'AccountCreated',
       publisher: 'Security',
+      publishers: ['Security'],
       announces: { thing: 'Account', id: 'accountId' },
       versions: [{ version: 1, payload: { accountId: 'string', email: 'string', validationToken: 'string' } }],
     });
@@ -129,7 +131,7 @@ describe('every inventory, held to the published language', () => {
 
     expect(checkInventoryAgainstPublishedLanguage(published, other)).toEqual([
       'CTX-PUBLISHED-LANGUAGE: rust: AccountValidated is declared in conventions/integration-events.yaml, published by Security, and the rust tree publishes it nowhere',
-      'CTX-PUBLISHED-LANGUAGE: rust: NoteShared is published by Notifications, and conventions/integration-events.yaml says Notes',
+      'CTX-PUBLISHED-LANGUAGE: rust: NoteShared is published by Notifications, and conventions/integration-events.yaml says Notes; an event several contexts publish lists them under "publishers"',
       "CTX-PUBLISHED-LANGUAGE: rust: OperationComplete's payload is not version 1 of conventions/integration-events.yaml: error is string, declared string?; type (string) is missing; kind (string) is not declared",
       'CTX-PUBLISHED-LANGUAGE: rust: Notes publishes NoteArchived { noteId: string }, which conventions/integration-events.yaml does not declare; declare it before the code publishes it',
     ]);
@@ -143,6 +145,70 @@ describe('every inventory, held to the published language', () => {
       'CTX-PUBLISHED-LANGUAGE: go: its inventory records no integrationEvents, so nothing holds its payloads to conventions/integration-events.yaml; its tool writes them (ADR 44)',
     ]);
     expect(checkInventoryAgainstPublishedLanguage({ ...published, events: [] }, before)).toEqual([]);
+  });
+});
+
+describe('an event several contexts publish (ADR 52)', () => {
+  const journal = file(`  AdministratorDecided:
+    publishers: [Notes, Security]
+    versions:
+      - version: 1
+        payload: { action: string, subjectId: string }
+`);
+  const event = (publisher: string) => ({
+    name: 'AdministratorDecided',
+    publisher,
+    payload: { action: 'string', subjectId: 'string' } as Record<string, 'string'>,
+  });
+  const carrying = (...events: ReturnType<typeof event>[]): Inventory => ({ ...clone(), integrationEvents: events });
+
+  it('loads every publisher, the first as its publisher', () => {
+    expect(journal.events[0]).toMatchObject({ publisher: 'Notes', publishers: ['Notes', 'Security'] });
+    expect(validatePublishedLanguage(journal, contexts)).toEqual([]);
+  });
+
+  it('refuses both keys at once, a publisher that is not a context and one listed twice', () => {
+    const wrong = file(`  AdministratorDecided:
+    publisher: Notes
+    publishers: [Notes, Nowhere, Notes]
+    versions: [{ version: 1, payload: { action: string } }]
+`);
+    expect(validatePublishedLanguage(wrong, contexts)).toEqual([
+      'CTX-PUBLISHED-LANGUAGE: conventions/integration-events.yaml event AdministratorDecided: says both "publisher" and "publishers"; one context is "publisher: X", several "publishers: [X, Y]"',
+      `CTX-PUBLISHED-LANGUAGE: conventions/integration-events.yaml event AdministratorDecided: publisher Nowhere is not a context of the domain map (${contexts.join(', ')})`,
+      'CTX-PUBLISHED-LANGUAGE: conventions/integration-events.yaml event AdministratorDecided: lists Notes twice among its publishers',
+    ]);
+  });
+
+  it('holds every publisher to the one payload, and the list to the publishers the tree has', () => {
+    const only = (inventory: Inventory) =>
+      checkInventoryAgainstPublishedLanguage(journal, inventory).filter(problem =>
+        problem.includes('AdministratorDecided'),
+      );
+    expect(only(carrying(event('Notes'), event('Security')))).toEqual([]);
+    const otherPayload = { ...event('Security'), payload: { action: 'string' } as Record<string, 'string'> };
+    expect(only(carrying(event('Notes'), otherPayload, event('Tracker')))).toEqual([
+      'CTX-PUBLISHED-LANGUAGE: typescript: AdministratorDecided is published by Tracker, and conventions/integration-events.yaml says Notes, Security',
+      "CTX-PUBLISHED-LANGUAGE: typescript: AdministratorDecided's payload is not version 1 of conventions/integration-events.yaml: subjectId (string) is missing",
+    ]);
+    expect(only(carrying(event('Notes')))).toEqual([
+      'CTX-PUBLISHED-LANGUAGE: typescript: AdministratorDecided lists Security among its publishers in conventions/integration-events.yaml, and Security publishes it nowhere in the typescript tree',
+    ]);
+  });
+
+  it('is drafted with all its publishers, and one publisher alone as before', () => {
+    const draft = parsePublishedLanguage(
+      draftPublishedLanguage({
+        integrationEvents: [event('Security'), event('Notes'), { ...event('Notes'), name: 'Solo' }],
+      }),
+    );
+    expect(draft.events.map(each => [each.name, each.publishers])).toEqual([
+      ['AdministratorDecided', ['Notes', 'Security']],
+      ['Solo', ['Notes']],
+    ]);
+    expect(draftPublishedLanguage({ integrationEvents: [{ ...event('Notes'), name: 'Solo' }] })).toContain(
+      'publisher: Notes',
+    );
   });
 });
 

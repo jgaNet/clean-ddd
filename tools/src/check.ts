@@ -35,16 +35,22 @@
  * 13. A migrated application answers on the wire its binding says (ADR 36): every compatibility route
  *    stands for a command or a query the inventory lists, and nothing outside the transport waits for an
  *    operation (ARCH-COMPAT-ROUTE).
- * 14. The published language (ADR 44), when the repository has one, is sound against the domain map, and
- *    every inventory carries the last version of each event it declares, field for field: this
- *    language's, read from the tree, and every other language's committed one (CTX-PUBLISHED-LANGUAGE).
+ * 14. The published language (ADR 44) is sound against the domain map, and every inventory carries the last
+ *    version of each event it declares, field for field: this language's, read from the tree, and every other
+ *    language's committed one (CTX-PUBLISHED-LANGUAGE). A tree that publishes an integration event and has no
+ *    published language is refused (ADR 51): the rule its guide states would otherwise hold nothing;
+ *    `register published-language` drafts the file from the tree.
  * 15. The API as data (ADR 45), when the language's directory has an `api/` (a created application does):
  *    its fragments compose — each parses, is a fragment, and names no resource none defines
  *    (API-ONE-SURFACE).
  * 16. The rule register (ADR 46), when the repository has one, is sound against the domain map and the
  *    decisions and storms its origins name, and, in the TypeScript tree, every refusal a context's Domain or
  *    Application can return is named by a rule of that context, and every rule has its exception and a spec
- *    of its context that names it (DOMAIN-RULE-NAMED). A tree with no register holds nothing here.
+ *    of its context that names it (DOMAIN-RULE-NAMED). A tree with no register holds nothing here, and its guide
+ *    states no such rule; `register rules` drafts one from the refusals the tree returns (ADR 51).
+ * 17. The decision records (ADR 50), where the architecture mode writes them: each named NNNN-<slug>.md and opening
+ *    with `# N. <title>` of the same number, no two of one number, and the index beside them showing, between its
+ *    markers, the table rendered from them (ARCH-MAP-IS-REAL).
  *
  * A client of the contract API, like the CLI; it parses no YAML itself. One root: the
  * repository's, where the contract and the shared documents live; the language's directory is
@@ -102,6 +108,7 @@ import {
   waitsOutsideTransport,
   profileOf,
   loadPublishedLanguage,
+  PUBLISHED_LANGUAGE_FILE,
   validatePublishedLanguage,
   checkInventoryAgainstPublishedLanguage,
   loadRuleRegister,
@@ -111,6 +118,10 @@ import {
   RULE_NAMED,
   API_DIR,
   applicationApiProblems,
+  DECISIONS_INDEX,
+  DECISIONS_MARKER,
+  inspectDecisionRecords,
+  renderDecisionIndex,
 } from './index';
 import type { ArchitectureContract, ContextLink, Inventory, Mechanism } from './index';
 
@@ -345,6 +356,19 @@ export async function checkConventions(
     if (readsTree) for (const [language, other] of inventories) if (language !== contract.language.id) held.push(other);
     for (const inventory of held)
       problems.push(...checkInventoryAgainstPublishedLanguage(publishedLanguage, inventory));
+  } else if (!problems.some(each => each.startsWith('CTX-PUBLISHED-LANGUAGE: '))) {
+    // No file: the rule the guide states holds nothing, unless the tree publishes nothing yet (ADR 51).
+    const own = readsTree ? inspectInventory(contract, root) : committedInventory();
+    const published = own?.integrationEvents ?? [];
+    if (published.length)
+      problem(
+        `CTX-PUBLISHED-LANGUAGE: the ${contract.language.name} tree publishes ${published.length} integration event(s) (${published
+          .slice(0, 3)
+          .map(event => event.name)
+          .join(
+            ', ',
+          )}${published.length > 3 ? ', …' : ''}) and the repository has no ${PUBLISHED_LANGUAGE_FILE}, so nothing holds their payloads; \`architecture register published-language --write\` declares each as its version 1, from the tree`,
+      );
   }
 
   // 16. The rule register: sound against the map and the history, and, in the TypeScript tree, held to its evidence
@@ -364,6 +388,23 @@ export async function checkConventions(
       ),
     );
     if (readsTree) problems.push(...checkRuleRegister(ruleRegister, inspectRuleEvidence(contract, root)));
+  }
+
+  // 17. The decision records: one number each, and the index rendered from them
+
+  const recordsDir = contract.modes.architecture?.records;
+  const decisions = recordsDir ? inspectDecisionRecords(root, recordsDir) : undefined;
+  if (recordsDir && decisions) {
+    problems.push(...decisions.problems);
+    const index = posix.join(recordsDir, DECISIONS_INDEX);
+    if (existsSync(join(root, index))) {
+      if (readFileSync(join(root, index), 'utf8').includes(DECISIONS_MARKER))
+        renderInto(index, [[DECISIONS_MARKER, renderDecisionIndex(decisions.records)]]);
+      else
+        problem(
+          `ARCH-MAP-IS-REAL: ${index} lists the decisions by hand; put its table between "${DECISIONS_MARKER}" and "${END_MARKER}", then run the conventions check with --write (ADR 50)`,
+        );
+    }
   }
 
   // 4. Every relative link in the documentation resolves
@@ -500,7 +541,7 @@ export async function checkConventions(
 
   return {
     problems,
-    summary: `✓ contract v${contract.schemaVersion}, ${contract.language.name} binding: ${contract.rules.length} rules, ${contract.concepts.length} concepts, ${contract.contexts.length} contexts${readsTree ? ' match the tree' : ''}; ${contracts.length} language(s) in the map; the documents are rendered from it; every documentation link resolves; ${readsTree ? `no eslint-disable; ${probes.length} import probes behave and name their rule` : `the tree is held by ${contract.language.name}'s own tool`}${domainMap ? `; the context map is true to the code (${links.length} links)` : ''}${storm ? `; the event storm is read from the code (${storm.contexts.reduce((sum, each) => sum + each.commands.length, 0)} commands, ${storm.contexts.reduce((sum, each) => sum + each.policies.length, 0)} policies)` : ''}${multi ? `; one application in ${inventories.size} inventor${inventories.size === 1 ? 'y' : 'ies'}` : ''}${contract.profiles.length ? `; ${contract.profiles.length} profile(s) held to the floor (${contract.contexts.filter(context => profileOf(contract, context) !== contract.profiles.find(profile => profile.default)?.id).length} context(s) off the default)` : ''}${contract.migration ? `; the wire is ${contract.migration.api} (${contract.migration.routes.length} compatibility route(s))` : ''}${publishedLanguage ? `; ${publishedLanguage.events.length} integration event(s) in the published language` : ''}${ruleRegister ? `; ${ruleRegister.rules.length} rule(s) named${readsTree ? ', each with its refusal and a test' : `, held by review in ${contract.language.name}`}` : ''}${hasApi ? '; api/ composes' : ''}.`,
+    summary: `✓ contract v${contract.schemaVersion}, ${contract.language.name} binding: ${contract.rules.length} rules, ${contract.concepts.length} concepts, ${contract.contexts.length} contexts${readsTree ? ' match the tree' : ''}; ${contracts.length} language(s) in the map; the documents are rendered from it; every documentation link resolves; ${readsTree ? `no eslint-disable; ${probes.length} import probes behave and name their rule` : `the tree is held by ${contract.language.name}'s own tool`}${domainMap ? `; the context map is true to the code (${links.length} links)` : ''}${storm ? `; the event storm is read from the code (${storm.contexts.reduce((sum, each) => sum + each.commands.length, 0)} commands, ${storm.contexts.reduce((sum, each) => sum + each.policies.length, 0)} policies)` : ''}${multi ? `; one application in ${inventories.size} inventor${inventories.size === 1 ? 'y' : 'ies'}` : ''}${contract.profiles.length ? `; ${contract.profiles.length} profile(s) held to the floor (${contract.contexts.filter(context => profileOf(contract, context) !== contract.profiles.find(profile => profile.default)?.id).length} context(s) off the default)` : ''}${contract.migration ? `; the wire is ${contract.migration.api} (${contract.migration.routes.length} compatibility route(s))` : ''}${publishedLanguage ? `; ${publishedLanguage.events.length} integration event(s) in the published language` : ''}${ruleRegister ? `; ${ruleRegister.rules.length} rule(s) named${readsTree ? ', each with its refusal and a test' : `, held by review in ${contract.language.name}`}` : ''}${hasApi ? '; api/ composes' : ''}${decisions?.records.length ? `; ${decisions.records.length} decision record(s), one number each, the index rendered from them` : ''}.`,
   };
 }
 

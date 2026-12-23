@@ -85,6 +85,11 @@ clean-ddd create <dir> [--name <app>] [--language <id>] [--profile lite] [--rule
 clean-ddd knowledge <name> [--full] [--root <dir>]   one command, query, domain or integration event, rule, aggregate or context:
                                   what it is, its files, the rules it can refuse with, its tests, the documents that cite it,
                                   the contracts it crosses, every edge derived or declared (below)
+clean-ddd adr next | new "<title>"   the next decision's number; a new record under that number, its four sections and
+                                  the index with it (ADR 50) — the check refuses two records of one number
+clean-ddd register published-language | rules [--write]   the register a tree that predates it starts from, drafted
+                                  from the tree: every integration event it publishes as version 1, or every refusal it
+                                  returns with its statement to write (ADR 51); never over a register that exists
 clean-ddd check [--write]         the conventions check; --write regenerates what it holds
 ```
 

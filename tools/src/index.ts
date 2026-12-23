@@ -28,3 +28,4 @@ export * from './strategy';
 export * from './api';
 export * from './knowledge';
 export * from './affected';
+export * from './decisions';

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'fs';
 import { join, posix } from 'path';
-import { load } from 'js-yaml';
+import { dump, load } from 'js-yaml';
 
 import { readContextFiles } from './domain';
 import type { SourceFile } from './domain';
@@ -231,4 +231,26 @@ export function checkRuleRegister(register: RuleRegister, evidence: RuleEvidence
       );
   }
   return problems;
+}
+
+/** The header the rule register opens with, in a created application and in a draft (ADR 46 of the reference). */
+export const RULE_REGISTER_HEADER = [
+  '# The rule register (ADR 46 of the reference, DOMAIN-RULE-NAMED): every refusal a context can return, declared once',
+  "# by its public name, with its context, the rule in the business's words and its origin ({ adr: <n> },",
+  '# { storm: <feature> } or { request: <id> }). `clean-ddd rule DOMAIN-RULE-NAMED` explains the rule.',
+  '',
+].join('\n');
+
+/**
+ * The rule register a tree that predates it would start from (ADR 51): every refusal its contexts return, by public
+ * name, under its context, the statement and the origin left for the author — the check names each one still empty,
+ * which is the list of what adopting the register asks. A name two contexts return is drafted for the first.
+ */
+export function draftRuleRegister(evidence: RuleEvidence): string {
+  const rules: Record<string, { context: string; statement: string }> = {};
+  const sorted = [...evidence.refusals].sort(
+    (a, b) => a.context.localeCompare(b.context) || a.name.localeCompare(b.name),
+  );
+  for (const refusal of sorted) rules[refusal.name] ??= { context: refusal.context, statement: '' };
+  return `${RULE_REGISTER_HEADER}${Object.keys(rules).length ? dump({ rules }, { lineWidth: 110, noRefs: true }) : 'rules: {}\n'}`;
 }

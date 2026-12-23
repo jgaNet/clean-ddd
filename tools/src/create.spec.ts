@@ -34,6 +34,11 @@ import {
   validateContract,
   validateDomainMap,
   validateExpectedStorm,
+  DECISIONS_MARKER,
+  END_MARKER,
+  PUBLISHED_LANGUAGE_FILE,
+  draftPublishedLanguage,
+  writeDecisionRecord,
 } from './index';
 import { addLiteTasks } from './lite-tasks.spec-helper';
 
@@ -347,6 +352,42 @@ describe('yarn architecture create --language python', () => {
       ]);
     } finally {
       rmSync(join(directory, 'api'), { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a tree that publishes with no published language, and the draft drawn from its inventory restores it (ADR 51)', async () => {
+    const declared = read(PUBLISHED_LANGUAGE_FILE);
+    try {
+      rmSync(join(directory, PUBLISHED_LANGUAGE_FILE));
+      expect((await checkConventions(directory)).problems).toEqual([
+        `CTX-PUBLISHED-LANGUAGE: the Python tree publishes 1 integration event(s) (OperationComplete) and the repository has no ${PUBLISHED_LANGUAGE_FILE}, so nothing holds their payloads; \`architecture register published-language --write\` declares each as its version 1, from the tree`,
+      ]);
+      const draft = draftPublishedLanguage(JSON.parse(read('docs/inventory/python.json')));
+      expect(load(draft)).toEqual(load(declared));
+      writeFileSync(join(directory, PUBLISHED_LANGUAGE_FILE), draft);
+      expect((await checkConventions(directory)).problems).toEqual([]);
+    } finally {
+      writeFileSync(join(directory, PUBLISHED_LANGUAGE_FILE), declared);
+    }
+  });
+
+  it('starts with an index rendered from its decision records, and refuses two records of one number (ADR 50)', async () => {
+    expect(read('docs/adr/README.md')).toContain(`${DECISIONS_MARKER}\nNone yet.\n${END_MARKER}`);
+    const index = read('docs/adr/README.md');
+    try {
+      writeDecisionRecord(directory, 'docs/adr', 'Notes are kept a year');
+      expect((await checkConventions(directory)).problems).toEqual([]);
+      writeFileSync(join(directory, 'docs/adr/0001-notes-are-kept-forever.md'), '# 1. Notes are kept forever\n');
+      expect((await checkConventions(directory)).problems).toEqual([
+        "ARCH-MAP-IS-REAL: 2 decision records carry the number 1 (docs/adr/0001-notes-are-kept-a-year.md, docs/adr/0001-notes-are-kept-forever.md); a number is one decision's: renumber the one merged last to 2, its heading and the links to it",
+        'docs/adr/README.md: the block "' +
+          DECISIONS_MARKER +
+          '" differs from what the contract renders; run the conventions check with --write',
+      ]);
+    } finally {
+      for (const file of readdirSync(join(directory, 'docs/adr')))
+        if (file !== 'README.md') rmSync(join(directory, 'docs/adr', file));
+      writeFileSync(join(directory, 'docs/adr/README.md'), index);
     }
   });
 
