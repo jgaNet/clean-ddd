@@ -44,8 +44,8 @@ code, and writing either by hand is a day's work for a reader who has to find th
   consumers were first given. History before the file is not recovered. It was never declared anywhere, so nothing in
   it can be checked.
 - Run against OpenStay, the draft is accepted for 92 of its 93 events. The exception is `AdministratorDecided`, which
-  nine contexts publish under one name while the published language gives an event one publisher. That is a question
-  the application had never been asked: one event each context owns, or one context that announces the decision.
+  nine contexts publish under one name while the published language gave an event one publisher. It is the audit
+  journal each context feeds and one context reads, and ADR 52 lets an event list its publishers.
 - A drafted rule register is useful only once it is filled in. Its empty statements are refusals of the check, so
   writing the file makes the check fail until a person writes each rule in the business's words.
 

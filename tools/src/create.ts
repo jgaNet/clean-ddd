@@ -850,9 +850,13 @@ function publishedLanguage(source: string, contexts: string[]): string {
   const header =
     text.slice(0, Math.max(0, text.search(/^events:/m))).replace(/\(ADR (\d+),/, '(ADR $1 of the reference,') ||
     PUBLISHED_LANGUAGE_HEADER;
-  const reference = text ? (load(text) as { events?: Record<string, { publisher?: string }> | null }) : {};
+  const reference = text
+    ? (load(text) as { events?: Record<string, { publisher?: string; publishers?: string[] }> | null })
+    : {};
   const events = Object.fromEntries(
-    Object.entries(reference?.events ?? {}).filter(([, event]) => contexts.includes(event?.publisher ?? '')),
+    Object.entries(reference?.events ?? {}).filter(([, event]) =>
+      [event?.publisher ?? '', ...(event?.publishers ?? [])].some(publisher => contexts.includes(publisher)),
+    ),
   );
   return `${header}${Object.keys(events).length ? dump({ events }, { lineWidth: 110, noRefs: true }) : 'events: {}\n'}`;
 }

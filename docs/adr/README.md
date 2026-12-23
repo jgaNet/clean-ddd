@@ -56,6 +56,7 @@ Short notes on the choices a newcomer is most likely to question. Each one says 
 | [49](0049-a-pull-request-runs-the-end-to-end-tests-its-change-reaches.md) | A pull request runs the end-to-end tests its change reaches |
 | [50](0050-the-decision-index-is-rendered-from-the-records-and-a-number-is-one-decision-s.md) | The decision index is rendered from the records, and a number is one decision's |
 | [51](0051-a-tree-that-publishes-declares-its-published-language-and-a-register-starts-from-the-tree.md) | A tree that publishes declares its published language, and a register starts from the tree |
+| [52](0052-an-integration-event-may-have-several-publishers-who-keep-one-payload.md) | An integration event may have several publishers who keep one payload |
 <!-- end generated -->
 
 To add one: `yarn architecture adr new "<the decision, in one sentence>"` writes the next record, numbered, with its sections (Context, Decision, Consequences, When to revisit), and this table with it; link it from the README where the rule is stated. The table is rendered from each record's heading, and the conventions check refuses two records of one number ([ADR 50](0050-the-decision-index-is-rendered-from-the-records-and-a-number-is-one-decision-s.md)).

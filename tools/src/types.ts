@@ -341,8 +341,15 @@ export interface PublishedVersion {
 export interface PublishedEvent {
   /** Its public name, without the suffix of its kind (`NoteShared`). */
   name: string;
-  /** The context that publishes it, a context of the domain map. */
+  /** The context that publishes it, a context of the domain map: the first of `publishers`. */
   publisher: string;
+  /**
+   * Every context that publishes it (ADR 52): one, said `publisher: X`, or several, said `publishers: [X, Y]` — one
+   * promise several contexts keep, field for field, such as a journal each of them feeds.
+   */
+  publishers: string[];
+  /** Set when the file says both `publisher` and `publishers`, which the validation refuses. */
+  bothPublisherKeys?: true;
   /** For an event that announces a thing's birth: the thing, and the payload field that carries its id. */
   announces?: { thing: string; id: string };
   /** Its history, oldest first; the last is the one every language's code carries. */
